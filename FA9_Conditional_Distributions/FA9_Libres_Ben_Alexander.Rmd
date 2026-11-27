@@ -1,0 +1,501 @@
+---
+title: "Formative Assessment 9: Conditional Distributions and Stochastics Independence"
+subtitle: "Libres, Ben Alexander"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+# Introduction
+This report presents a series of Monte Carlo simulations in R to explore key concepts in probability and statistics, including stochastic independence, sums of independent random variables, and conditional distributions in both discrete and continuous settings. The simulations are designed to illustrate theoretical properties through empirical evidence, providing a hands-on approach to understanding these fundamental concepts.
+
+# Dataset Description or Simulation Design
+This assessment uses reproducible Monte Carlo simulations generated in R via `set.seed(1110)` rather than external datasets. Simulating data directly in R allows exact control over probability distributions, sample sizes, and dependence structures—enabling clear verification of independence, additive expectation and variance rules, and discrete versus continuous conditional distributions under controlled theoretical benchmarks.
+
+# Part 1: Stochastic Independence
+## Part 1a
+In this simulation, two discrete random variables $X$ and $Y$ are generated independently in R with a sample size of $n = 3{,}000$ observations using set.seed(1110) for reproducibility:
+We define $X$ as a binomial random variable with parameters $n = 6$ and $p = 0.35$, and $Y$ as a binomial random variable with parameters $n = 5$ and $p = 0.50$. The code below generates the samples and provides summary statistics for both variables.
+```{r}
+set.seed(1110)
+n <- 3000
+
+X <- rbinom(n, size = 6, prob = 0.35)
+Y <- rbinom(n, size = 5, prob = 0.50)
+
+cat("Sample size n:", n, "\n")
+cat("Summary of X (size = 6, p = 0.35):\n")
+print(summary(X))
+cat("\nSummary of Y (size = 5, p = 0.50):\n")
+print(summary(Y))
+```
+Because $X$ and $Y$ are generated through two separate calls to rbinom() without conditioning one variable on the value of the other, each simulated pair $(X_i, Y_i)$ is drawn independently.
+
+## Part 1b
+
+```{r}
+# (b) Numerical and Graphical Examination of Relationship ---
+sample_corr <- cor(X, Y)
+sample_cov  <- cov(X, Y)
+chi_test    <- chisq.test(table(X, Y), simulate.p.value = TRUE, B = 2000)
+
+cat(sprintf("\nSample Covariance Cov(X, Y): %.5f\n", sample_cov))
+cat(sprintf("Sample Correlation r(X, Y):  %.5f\n", sample_corr))
+print(chi_test)
+
+# Graphical check: Jittered scatter plot + mean of Y across levels of X
+par(mfrow = c(1, 2))
+
+plot(jitter(X, amount = 0.15), jitter(Y, amount = 0.15),
+     pch = 16, col = rgb(0.1, 0.3, 0.7, 0.25),
+     xlab = "X (Binomial: n = 6, p = 0.35)",
+     ylab = "Y (Binomial: n = 5, p = 0.50)",
+     main = "Jittered Scatter Plot of (X, Y)")
+
+mean_y_given_x <- tapply(Y, X, mean)
+plot(as.numeric(names(mean_y_given_x)), mean_y_given_x,
+     type = "b", pch = 19, lwd = 2, col = "firebrick",
+     ylim = c(0, 5),
+     xlab = "X Values",
+     ylab = "Mean of Y given X",
+     main = "Conditional Mean E[Y | X = x]")
+abline(h = mean(Y), lty = 2, col = "gray40")
+legend("topright", legend = c("E[Y | X = x]", "Overall Mean(Y)"),
+       col = c("firebrick", "gray40"), lty = c(1, 2), pch = c(19, NA), bty = "n")
+
+par(mfrow = c(1, 1))
+```
+Both the numerical and graphical analyses suggest that there is no significant relationship between $X$ and $Y$, supporting the hypothesis of independence.
+
+**Numerical**: The sample covariance $\text{Cov}(X, Y)$ and sample correlation $r(X, Y)$ are both close to zero,  indicating the absence of any linear relationship. Additionally, the chi-squared test does not reject the null hypothesis of independence. 
+
+**Graphical**: In the jittered scatter plot of $(X, Y)$, points are spread evenly across the discrete grid in proportion to the marginal frequencies of $X$ and $Y$, showing no upward, downward, or curved trend. In the conditional mean plot, the sample conditional averages $\bar{Y}_{X=x}$ remain nearly flat around the overall sample mean $\bar{Y} \approx 2.50$ across all values of $X$, confirming that knowing $X$ provides no predictive information about $Y$.
+
+## Part 1c
+From the $3{,}000$ simulated pairs, the empirical joint probability mass function $\hat{p}_{X,Y}(x, y) = \hat{P}(X = x, Y = y)$ is obtained by dividing each cell count in the two-way frequency table by $n = 3{,}000$. 
+```{r}
+# Empirical joint PMF: P(X = x, Y = y)
+joint_pmf_emp <- prop.table(table(X, Y))
+
+# Empirical marginal PMFs: P(X = x) and P(Y = y)
+marg_x_emp <- rowSums(joint_pmf_emp)
+marg_y_emp <- colSums(joint_pmf_emp)
+
+# Theoretical marginal PMFs for comparison
+x_supp <- 0:6
+y_supp <- 0:5
+marg_x_theo <- dbinom(x_supp, size = 6, prob = 0.35)
+marg_y_theo <- dbinom(y_supp, size = 5, prob = 0.50)
+
+cat("\nEmpirical Joint PMF P(X = x, Y = y) [rows = X, cols = Y]:\n")
+print(round(joint_pmf_emp, 4))
+
+cat("\nEmpirical vs. Theoretical Marginal PMF of X:\n")
+print(round(rbind(Empirical = marg_x_emp, Theoretical = marg_x_theo), 4))
+
+cat("\nEmpirical vs. Theoretical Marginal PMF of Y:\n")
+print(round(rbind(Empirical = marg_y_emp, Theoretical = marg_y_theo), 4))
+```
+**Marginal PMF of $X$**: Summing across all columns for each row gives $\hat{p}_X(x) = \sum_{y=0}^{5} \hat{p}_{X,Y}(x, y)$. The resulting empirical probabilities closely match the theoretical $\text{Binomial}(6, 0.35)$ probabilities, peaking around $x = 2$ ($p_X(2) = \binom{6}{2}(0.35)^2(0.65)^4 \approx 0.3280$).
+
+**Marginal PMF of $Y$**: Summing down all rows for each column gives $\hat{p}_Y(y) = \sum_{x=0}^{6} \hat{p}_{X,Y}(x, y)$. The empirical probabilities align closely with the symmetric theoretical $\text{Binomial}(5, 0.50)$ distribution, peaking at $y = 2$ and $y = 3$ ($p_Y(2) = p_Y(3) = \binom{5}{2}(0.50)^5 = 0.3125$).
+
+## Part 1d
+Two discrete random variables $X$ and $Y$ are stochastically independent if and only if their joint PMF factors into the product of their marginal PMFs for every pair $(x, y)$. This is known as the factorization criterion for independence:
+\[
+P(X = x, Y = y) = P(X = x) \cdot P(Y = y) \quad \text{for all } x, y.
+\]   
+```{r}
+# Outer product of empirical marginals
+factorized_emp <- outer(marg_x_emp, marg_y_emp, "*")
+dimnames(factorized_emp) <- dimnames(joint_pmf_emp)
+
+# Outer product of theoretical marginals (theoretical joint PMF under independence)
+factorized_theo <- outer(marg_x_theo, marg_y_theo, "*")
+dimnames(factorized_theo) <- list(paste0("X=", x_supp), paste0("Y=", y_supp))
+
+# Discrepancy matrix: Empirical Joint - Product of Empirical Marginals
+diff_emp <- joint_pmf_emp - factorized_emp
+
+cat("\nProduct of Empirical Marginals P_hat(X=x) * P_hat(Y=y):\n")
+print(round(factorized_emp, 4))
+
+cat("\nDifference [Empirical Joint - Factored Marginals]:\n")
+print(round(diff_emp, 4))
+
+cat(sprintf("\nMax Absolute Discrepancy (Empirical Factorization):  %.5f\n", max(abs(diff_emp))))
+cat(sprintf("Mean Absolute Discrepancy (Empirical Factorization): %.5f\n", mean(abs(diff_emp))))
+```
+$$p_{X,Y}(x, y) = p_X(x)\,p_Y(y) \quad \text{for all } x \in \{0,\dots,6\},\; y \in \{0,\dots,5\}$$
+Comparing the empirical joint PMF matrix $\hat{p}_{X,Y}(x, y)$ against the outer product of the empirical marginal PMFs $\hat{p}_X(x)\hat{p}_Y(y)$ shows that every cell matches to within minor Monte Carlo sampling error (with both the maximum and mean absolute discrepancies close to zero). Theoretically, since $X$ and $Y$ were simulated independently, $p_{X,Y}(x, y) = \binom{6}{x}(0.35)^x(0.65)^{6-x} \cdot \binom{5}{y}(0.50)^5 = p_X(x)p_Y(y)$ holds exactly. Thus, both empirical and theoretical evidence confirm that $X$ and $Y$ satisfy the factorization criterion and are stochastically independent.
+
+# Part 2: Sums of Independent Random Variables
+## Part 2a
+Consider two independent continuous random variables $X$ and $Y$:
+
+* **Random Variable $X$:** Let $X$ represent the processing duration (in milliseconds) of Stage 1 in a computing pipeline, modeled as $X \sim \mathcal{N}(\mu_X = 50, \sigma_X^2 = 64)$ with mean $\mu_X = 50$ and standard deviation $\sigma_X = 8$.
+
+* **Random Variable $Y$:** Let $Y$ represent the processing duration (in milliseconds) of Stage 2 in the pipeline, modeled as $Y \sim \mathcal{N}(\mu_Y = 30, \sigma_Y^2 = 36)$ with mean $\mu_Y = 30$ and standard deviation $\sigma_Y = 6$.
+
+## Part 2b
+Using `set.seed(1110)` for reproducibility, $n = 6{,}000$ independent observations are drawn from each distribution via separate calls to `rnorm()`. Because `X_ind` and `Y_ind` are generated separately without shared random terms or conditioning, each pair $(X_i, Y_i)$ is independent, which is further reflected by a near-zero sample correlation $r(X, Y) \approx 0$.
+```{r}
+set.seed(1110)
+n_sum <- 6000
+
+# X ~ Normal(mean = 50, sd = 8)   => E[X] = 50, Var(X) = 64
+# Y ~ Normal(mean = 30, sd = 6)   => E[Y] = 30, Var(Y) = 36
+mu_x <- 50; sd_x <- 8
+mu_y <- 30; sd_y <- 6
+
+X_ind <- rnorm(n_sum, mean = mu_x, sd = sd_x)
+Y_ind <- rnorm(n_sum, mean = mu_y, sd = sd_y)
+
+# Verify independence between X_ind and Y_ind
+cat(sprintf("Sample size n: %d\n", n_sum))
+cat(sprintf("Sample correlation between X and Y: %.5f\n\n", cor(X_ind, Y_ind)))
+```
+## Part 2c
+The sum of two independent random variables $S = X + Y$ is also a random variable. The theoretical mean and variance of $S$ can be derived from the properties of expectation and variance for independent variables:
+\[
+E[S] = E[X + Y] = E[X] + E[Y] = \mu_X + mu_Y = 50 + 30 = 80
+\]
+\[
+Var(S) = Var(X + Y) = Var(X) + Var(Y) = \sigma_X^2 + \sigma_Y^2 = 64 + 36 = 100 \Rightarrow \sigma_S = \sqrt{100} = 10
+\]
+```{r}
+S <- X_ind + Y_ind
+
+# Theoretical parameters for S = X + Y under independence:
+# S ~ Normal(mean = 50 + 30 = 80, var = 64 + 36 = 100 => sd = 10)
+theo_mean_S <- mu_x + mu_y
+theo_var_S  <- sd_x^2 + sd_y^2
+theo_sd_S   <- sqrt(theo_var_S)
+
+hist(S, breaks = 40, probability = TRUE,
+     col = "lightblue", border = "white",
+     xlab = "S = X + Y",
+     ylab = "Density",
+     main = "Distribution of S = X + Y (n = 6,000)")
+curve(dnorm(x, mean = theo_mean_S, sd = theo_sd_S),
+      add = TRUE, col = "firebrick", lwd = 2)
+lines(density(S), col = "darkblue", lwd = 2, lty = 2)
+legend("topleft",
+       legend = c("Theoretical Normal Density N(80, 100)",
+                  "Empirical Kernel Density"),
+       col = c("firebrick", "darkblue"),
+       lwd = 2, lty = c(1, 2),
+       bty = "n", cex = 0.6)
+```
+Defining the total processing time as $S = X + Y$, the density histogram of the $6{,}000$ simulated sums exhibits a symmetric, unimodal bell shape centered at $\mu_S = 80$. By the reproductive property of independent normal random variables, the theoretical distribution of $S$ is:
+
+$$S = X + Y \sim \mathcal{N}(\mu_X + \mu_Y,\, \sigma_X^2 + \sigma_Y^2) = \mathcal{N}(80,\, 100)$$
+
+As shown in the plot, the empirical kernel density curve closely tracks the theoretical $\mathcal{N}(80, 100)$ probability density function across the entire support.
+
+## Part 2d
+For any independent random variables $X$ and $Y$, the expected value and variance of their sum $S = X + Y$ can be computed as follows:
+\[
+E[S] = E[X + Y] = E[X] + E[Y] = \mu_X + mu_Y
+\]
+\[
+Var(S) = Var(X + Y) = Var(X) + Var(Y) = \sigma_X^2 + \sigma_Y^2
+\]
+```{r}
+sim_mean_X <- mean(X_ind); sim_var_X <- var(X_ind)
+sim_mean_Y <- mean(Y_ind); sim_var_Y <- var(Y_ind)
+sim_mean_S <- mean(S);     sim_var_S <- var(S)
+
+comparison_table <- data.frame(
+  Quantity     = c("E[X]", "E[Y]", "E[S] = E[X + Y]", "Var(X)", "Var(Y)", "Var(S) = Var(X + Y)"),
+  Theoretical  = c(mu_x, mu_y, theo_mean_S, sd_x^2, sd_y^2, theo_var_S),
+  Simulated    = c(sim_mean_X, sim_mean_Y, sim_mean_S, sim_var_X, sim_var_Y, sim_var_S),
+  Abs_Diff     = abs(c(mu_x, mu_y, theo_mean_S, sd_x^2, sd_y^2, theo_var_S) -
+                     c(sim_mean_X, sim_mean_Y, sim_mean_S, sim_var_X, sim_var_Y, sim_var_S))
+)
+
+cat("\nTheoretical vs. Simulated Summary Table:\n")
+print(comparison_table, digits = 5, row.names = FALSE)
+```
+In the comparison table, the simulated sample mean $\bar{S}$ and sample variance $s_S^2$ closely match the theoretical values of $80$ and $100$, respectively, as well as the sums of the individual sample means ($\bar{X} + \bar{Y}$) and sample variances ($s_X^2 + s_Y^2$). The small discrepancies are solely due to finite-sample Monte Carlo variability ($n = 6{,}000$), providing clear empirical support for the expectation and variance properties of sums of independent random variables.
+
+# Part 3: Conditional Distributions - Discrete Case
+Using `set.seed(1110)` with $n = 5{,}000$ simulated weekends, two dependent discrete random variables $X$ and $Y$ are generated over the support $\{0, 1, 2, 3\}$:
+
+* **Random Variable $Y$ (Rainy Days):** Let $Y$ denote the number of rainy days during a 3-day weekend, modeled as $Y \sim \text{Binomial}(3, 0.40)$.
+* **Random Variable $X$ (Umbrella Sell-Out Days):** Let $X$ denote the number of days a street vendor sells out of umbrellas during that same 3-day weekend. Given $Y = y$ rainy days, the daily sell-out probability increases linearly as $p_X(y) = 0.15 + 0.25y$, so $X \mid (Y = y) \sim \text{Binomial}(3, 0.15 + 0.25y)$.
+```{r}
+set.seed(1110)
+n_disc <- 5000
+
+# Y: Number of rainy days over a 3-day weekend (support: 0, 1, 2, 3)
+Y <- rbinom(n_disc, size = 3, prob = 0.40)
+
+# X: Number of days an umbrella vendor sells out out of 3 days, conditioned on Y
+# Daily sell-out probability increases with rainy days: p_X(y) = 0.15 + 0.25 * y
+p_sellout <- 0.15 + 0.25 * Y
+X <- rbinom(n_disc, size = 3, prob = p_sellout)
+```
+## Part 3a: Joint Probability Distribution of $X$ and $Y$
+The empirical joint probability mass function $\hat{p}_{X,Y}(x, y) = \hat{P}(X = x, Y = y)$ is organized in a $4 \times 4$ contingency table across all pairs $(x, y) \in \{0, 1, 2, 3\} \times \{0, 1, 2, 3\}$, where all cell probabilities are non-negative and sum to $\sum_{x=0}^{3} \sum_{y=0}^{3} \hat{p}_{X,Y}(x, y) = 1$. Higher joint probabilities cluster along the main diagonal (for example, low $X$ when $Y = 0$ and high $X$ when $Y = 2$ or $Y = 3$), reflecting positive dependence between rainy weather and umbrella sell-outs.
+```{r}
+# P(X = x, Y = y) = P(X = x | Y = y) * P(Y = y)
+joint_counts <- table(X, Y)
+joint_pmf    <- prop.table(joint_counts)
+
+cat("Empirical Joint PMF P(X = x, Y = y) [Rows = X (Sell-out days), Cols = Y (Rainy days)]:\n")
+print(round(joint_pmf, 4))
+```
+## Part 3b: Marginal Probability Distributions of $X$ and $Y$
+```{r}
+marg_X <- rowSums(joint_pmf)
+marg_Y <- colSums(joint_pmf)
+
+cat("\nMarginal PMF of X, P(X = x):\n")
+print(round(marg_X, 4))
+
+cat("\nMarginal PMF of Y, P(Y = y):\n")
+print(round(marg_Y, 4))
+```
+Summing the joint PMF across rows and columns yields the univariate marginal distributions:
+
+* **Marginal PMF of $Y$:** $\hat{p}_Y(y) = \sum_{x=0}^{3} \hat{p}_{X,Y}(x, y)$, which closely aligns with the theoretical $\text{Binomial}(3, 0.40)$ probabilities ($p_Y(0) = 0.216$, $p_Y(1) = 0.432$, $p_Y(2) = 0.288$, $p_Y(3) = 0.064$).
+* **Marginal PMF of $X$:** $\hat{p}_X(x) = \sum_{y=0}^{3} \hat{p}_{X,Y}(x, y)$, representing the overall unconditional distribution of sell-out days averaged across all weather outcomes.
+
+## Part 3c: Conditional Probability Distribution of $X$ given $Y = y$
+Applying the definition of discrete conditional probability:
+
+$$p_{X \mid Y}(x \mid y) = P(X = x \mid Y = y) = \frac{p_{X,Y}(x, y)}{p_Y(y)} \quad \text{for } p_Y(y) > 0$$
+
+Conditioning on $Y = 2$ rainy days (dividing the $Y = 2$ column of the joint PMF by the marginal probability $\hat{p}_Y(2)$) produces the conditional distribution $\hat{p}_{X \mid Y}(x \mid 2)$ across $x \in \{0, 1, 2, 3\}$, which closely matches the theoretical $\text{Binomial}(3, 0.65)$ distribution since $p_X(2) = 0.15 + 0.25(2) = 0.65$.
+```{r}
+# Full conditional distribution matrix P(X = x | Y = y) = P(X = x, Y = y) / P(Y = y)
+cond_X_given_Y <- sweep(joint_pmf, 2, marg_Y, "/")
+
+cat("\nFull Conditional PMF Matrix P(X = x | Y = y):\n")
+print(round(cond_X_given_Y, 4))
+
+# Specifically extract P(X = x | Y = 2) and compare with Marginal P(X = x)
+y_target <- "2"
+cond_X_Y2 <- cond_X_given_Y[, y_target]
+
+comparison_df <- data.frame(
+  X_Value           = as.numeric(names(marg_X)),
+  Marginal_PX       = as.numeric(marg_X),
+  Conditional_PX_Y2 = as.numeric(cond_X_Y2)
+)
+
+cat("\nComparison of Marginal P(X = x) vs. Conditional P(X = x | Y = 2):\n")
+print(comparison_df, digits = 4, row.names = FALSE)
+
+# Expected values and variances: Marginal X vs. Conditional X | Y = 2
+x_vals <- as.numeric(names(marg_X))
+E_X      <- sum(x_vals * marg_X)
+Var_X    <- sum((x_vals - E_X)^2 * marg_X)
+
+E_X_Y2   <- sum(x_vals * cond_X_Y2)
+Var_X_Y2 <- sum((x_vals - E_X_Y2)^2 * cond_X_Y2)
+
+cat(sprintf("\nMarginal E[X] = %.4f, Var(X) = %.4f\n", E_X, Var_X))
+cat(sprintf("Conditional E[X | Y = 2] = %.4f, Var(X | Y = 2) = %.4f\n", E_X_Y2, Var_X_Y2))
+
+# Side-by-side bar plot comparing Marginal P(X = x) and Conditional P(X = x | Y = 2)
+barplot(rbind(Marginal = marg_X, `Conditional (Y = 2)` = cond_X_Y2),
+        beside = TRUE,
+        col = c("steelblue", "darkorange"),
+        ylim = c(0, max(c(marg_X, cond_X_Y2)) + 0.1),
+        xlab = "Number of Sell-Out Days (X)",
+        ylab = "Probability",
+        main = "Marginal P(X = x) vs. Conditional P(X = x | Y = 2)")
+legend("topleft",
+       legend = c("Marginal P(X = x)", "Conditional P(X = x | Y = 2)"),
+       fill = c("steelblue", "darkorange"), bty = "n")
+```
+
+## Part 3d: Interpretation
+Comparing the unconditional marginal distribution $p_X(x)$ with the conditional distribution $p_{X \mid Y}(x \mid 2)$ shows a pronounced upward shift in $X$:
+
+* **Shift in Probability Mass:** Unconditionally, $X$ is concentrated around $0$, $1$, and $2$ sell-out days. Once we condition on $Y = 2$ rainy days, the probability of $X = 0$ drops sharply while the probabilities of $X = 2$ and $X = 3$ increase substantially.
+* **Shift in Conditional Expectation:** Consequently, the conditional expected value $E[X \mid Y = 2] \approx 1.95$ is markedly higher than the unconditional mean $E[X] \approx 1.35$. Because $p_{X \mid Y}(x \mid 2) \neq p_X(x)$, conditioning on $Y$ changes the distribution of $X$, confirming that $X$ and $Y$ are statistically dependent.
+
+# Part 4: Continuous Distributions - Continuous Case
+
+## Part 4a: Continuous Random Variables $X$ and $Y$
+In this simulation, two continuous random variables $X$ and $Y$ are simulated to model student study time and exam performance:
+
+* **Random Variable $Y$ (Study Hours):** Let $Y$ represent the total hours a student studies for an exam, modeled as $Y \sim \mathcal{N}(\mu_Y = 10, \sigma_Y^2 = 9)$ with mean $\mu_Y = 10$ hours and standard deviation $\sigma_Y = 3$ hours.
+* **Random Variable $X$ (Exam Score):** Given $Y = y$ study hours, let $X$ represent the student's exam score, generated conditionally as $X \mid (Y = y) \sim \mathcal{N}(\mu = 50 + 3y,\, \sigma^2 = 36)$. Consequently, $(X, Y)$ follows a bivariate normal distribution with strong positive linear correlation ($\rho_{X,Y} = \frac{3(3)}{\sqrt{9(3^2) + 36}} \approx 0.8321$).
+```{r}
+set.seed(1110)
+n_cont <- 5000
+
+# Y: Weekly study hours ~ Normal(mean = 10, sd = 3)
+# X: Exam score given Y = y ~ Normal(mean = 50 + 3*y, sd = 6)
+Y_cont <- rnorm(n_cont, mean = 10, sd = 3)
+X_cont <- rnorm(n_cont, mean = 50 + 3 * Y_cont, sd = 6)
+
+cat("Summary of Y (Study Hours):\n")
+print(summary(Y_cont))
+cat(sprintf("SD of Y: %.4f\n\n", sd(Y_cont)))
+
+cat("Summary of X (Exam Score):\n")
+print(summary(X_cont))
+cat(sprintf("SD of X: %.4f\n", sd(X_cont)))
+cat(sprintf("Sample Correlation r(X, Y): %.4f\n", cor(X_cont, Y_cont)))
+```
+
+## Part 4b: Marginal Distributions and Joint Distribution Representation
+* **Marginal Distributions:** The univariate marginal density of $Y$ is $\mathcal{N}(10, 9)$, while integrating out $Y$ yields the unconditional marginal distribution of $X$:
+
+$$X \sim \mathcal{N}\!\left(50 + 3(10),\; 3^2(9) + 36\right) = \mathcal{N}(80,\, 117)$$
+
+  which has mean $\mu_X = 80$ and standard deviation $\sigma_X = \sqrt{117} \approx 10.82$. Both empirical histograms align closely with their respective theoretical normal density curves.
+
+* **Joint Distribution:** The scatter plot of $(Y, X)$ displays an upward-sloping elliptical cloud, visually confirming that higher study hours $Y$ are associated with higher exam scores $X$. The vertical dashed lines highlight the conditioning slice $12.5 \le Y \le 13.5$.
+```{r}
+# Theoretical marginal of X: Normal(mean = 50 + 3*10 = 80, var = 3^2*3^2 + 6^2 = 117 => sd = sqrt(117) = 10.8167)
+theo_mu_X <- 80
+theo_sd_X <- sqrt(117)
+
+par(mfrow = c(1, 3))
+
+# 1. Marginal density of Y
+hist(Y_cont, breaks = 35, probability = TRUE,
+     col = "lightgray", border = "white",
+     xlab = "Study Hours (Y)", ylab = "Density",
+     main = "Marginal Density of Y")
+curve(dnorm(x, mean = 10, sd = 3), add = TRUE, col = "darkgreen", lwd = 2)
+
+# 2. Marginal density of X
+hist(X_cont, breaks = 35, probability = TRUE,
+     col = "lightblue", border = "white",
+     xlab = "Exam Score (X)", ylab = "Density",
+     main = "Marginal Density of X")
+curve(dnorm(x, mean = theo_mu_X, sd = theo_sd_X), add = TRUE, col = "steelblue", lwd = 2)
+
+# 3. Joint distribution scatter + 2D kernel density contours (base R)
+plot(Y_cont, X_cont,
+     pch = 16, cex = 0.5, col = rgb(0.2, 0.4, 0.7, 0.2),
+     xlab = "Study Hours (Y)", ylab = "Exam Score (X)",
+     main = "Joint Distribution (Y, X)")
+abline(v = c(12.5, 13.5), col = "firebrick", lty = 2, lwd = 2)
+
+par(mfrow = c(1, 1))
+```
+
+
+## Part 4c: Conditional Distribution of $X$ Given $Y$ in [12.5, 13.5]
+Because $P(Y = y) = 0$ for any single point $y$ in a continuous distribution, we condition on a narrow interval centered at $Y = 13$, namely $12.5 \le Y \le 13.5$. Plotting the conditional histogram and kernel density curve of $X$ for observations within this slice shows a tightly concentrated bell curve centered near $89$, which matches the theoretical conditional distribution $X \mid (Y = 13) \sim \mathcal{N}(89, 36)$.
+```{r}
+# Condition on narrow interval around Y = 13: 12.5 <= Y <= 13.5
+cond_idx   <- which(Y_cont >= 12.5 & Y_cont <= 13.5)
+X_given_Y  <- X_cont[cond_idx]
+
+cat(sprintf("\nNumber of observations in conditioning interval 12.5 <= Y <= 13.5: %d\n", length(X_given_Y)))
+cat(sprintf("Unconditional Mean(X) = %.4f | Unconditional SD(X) = %.4f\n", mean(X_cont), sd(X_cont)))
+cat(sprintf("Conditional   Mean(X | 12.5 <= Y <= 13.5) = %.4f | Conditional SD = %.4f\n",
+            mean(X_given_Y), sd(X_given_Y)))
+cat(sprintf("Theoretical   E[X | Y = 13] = %.4f | Theoretical SD(X | Y = 13) = %.4f\n",
+            50 + 3 * 13, 6))
+
+# Compare Marginal Density f_X(x) vs. Conditional Density f_{X|Y}(x | 12.5 <= Y <= 13.5)
+dens_marg <- density(X_cont)
+dens_cond <- density(X_given_Y)
+
+y_max <- max(c(dens_marg$y, dens_cond$y, dnorm(89, mean = 89, sd = 6)))
+
+hist(X_given_Y, breaks = 20, probability = TRUE,
+     xlim = range(c(X_cont, X_given_Y)),
+     ylim = c(0, y_max * 1.1),
+     col = rgb(1, 0.5, 0, 0.35), border = "white",
+     xlab = "Exam Score (X)", ylab = "Density",
+     main = "Marginal f_X(x) vs. Conditional f_{X|Y}(x | 12.5 <= Y <= 13.5)")
+lines(dens_marg, col = "steelblue", lwd = 2, lty = 2)
+lines(dens_cond, col = "darkorange3", lwd = 2)
+curve(dnorm(x, mean = 89, sd = 6), add = TRUE, col = "firebrick", lwd = 2, lty = 3)
+legend("topleft",
+       legend = c("Empirical Conditional f(x | 12.5 <= Y <= 13.5)",
+                  "Theoretical Conditional N(89, 36)",
+                  "Empirical Marginal f_X(x)"),
+       col = c("darkorange3", "firebrick", "steelblue"),
+       lwd = 2, lty = c(1, 3, 2), bty = "n", cex = 0.7)
+```
+
+## Part 4d: Interpretation Using the Conditional Density Function
+The conditional density function $f_{X \mid Y}(x \mid y)$ describes the distribution of $X$ given a specific value of $Y$. In this case, conditioning on the interval $12.5 \le Y \le 13.5$ (centered at $Y = 13$) yields a conditional distribution of $X$ that is tightly concentrated around the theoretical mean $E[X \mid Y = 13] = 50 + 3(13) = 89$ with a standard deviation of $\sigma_{X \mid Y} = 6$. The empirical conditional mean and standard deviation computed from the simulated data closely match these theoretical values, confirming that the conditional distribution behaves as expected under the bivariate normal model. The marginal distribution of $X$ is broader and centered at $E[X] = 80$, reflecting the variability introduced by the full range of study hours $Y$. This illustrates how conditioning on a specific value of $Y$ can significantly alter the distribution of $X$, highlighting the dependence structure between the two continuous random variables.
+```{r}
+# 1. Summary Comparison Table: Unconditional X vs. Conditional X | (12.5 <= Y <= 13.5)
+# (Assumes X_cont, Y_cont, and X_given_Y from Part 4(a)-(c) are in memory)
+stats_4d <- data.frame(
+  Distribution = c("Unconditional Marginal: X",
+                   "Empirical Conditional: X | (12.5 <= Y <= 13.5)",
+                   "Theoretical Conditional: X | (Y = 13)"),
+  Mean         = c(mean(X_cont), mean(X_given_Y), 50 + 3 * 13),
+  Variance     = c(var(X_cont),  var(X_given_Y),  6^2),
+  SD           = c(sd(X_cont),   sd(X_given_Y),   6),
+  Median       = c(median(X_cont), median(X_given_Y), 50 + 3 * 13),
+  IQR          = c(IQR(X_cont),  IQR(X_given_Y),  qnorm(0.75, 89, 6) - qnorm(0.25, 89, 6))
+)
+
+cat("Summary Comparison (Location Shift & Variance Reduction):\n")
+print(stats_4d, digits = 4, row.names = FALSE)
+
+# Percentage reduction in variance due to conditioning on Y
+var_reduction_pct <- (1 - var(X_given_Y) / var(X_cont)) * 100
+cat(sprintf("\nVariance reduction from conditioning on Y in [12.5, 13.5]: %.2f%%\n", var_reduction_pct))
+
+# 2. Numerical Verification of f_{X|Y}(x | y) = f_{X,Y}(x, y) / f_Y(y) at y = 13
+y0 <- 13
+x_grid <- c(77, 83, 89, 95, 101)  # Exam scores around conditional mean 89
+
+# Marginal density f_Y(y0) where Y ~ N(10, 3)
+f_Y_y0 <- dnorm(y0, mean = 10, sd = 3)
+
+# Joint density f_{X,Y}(x, y0) = f_{X|Y}(x | y0) * f_Y(y0)
+f_X_given_Y_theo <- dnorm(x_grid, mean = 50 + 3 * y0, sd = 6)
+f_XY_y0          <- f_X_given_Y_theo * f_Y_y0
+
+# Ratio f_{X,Y}(x, y0) / f_Y(y0)
+ratio_fXY_over_fY <- f_XY_y0 / f_Y_y0
+
+# Empirical conditional density evaluated at x_grid via linear interpolation
+emp_dens_fn      <- approxfun(density(X_given_Y))
+f_X_given_Y_emp  <- emp_dens_fn(x_grid)
+
+# Unconditional marginal density f_X(x) where X ~ N(80, sqrt(117))
+f_X_marg         <- dnorm(x_grid, mean = 80, sd = sqrt(117))
+
+density_check_4d <- data.frame(
+  x                 = x_grid,
+  Joint_fXY         = f_XY_y0,
+  Marginal_fY       = rep(f_Y_y0, length(x_grid)),
+  Ratio_fXY_over_fY = ratio_fXY_over_fY,
+  Empirical_Cond    = f_X_given_Y_emp,
+  Marginal_fX       = f_X_marg
+)
+
+cat("\nVerification of Conditional Density Formula f_{X|Y}(x | y = 13) = f_{X,Y}(x, 13) / f_Y(13):\n")
+print(density_check_4d, digits = 5, row.names = FALSE)
+```
+
+Geometrically, conditioning on $Y \approx 13$ takes a vertical slice of the bivariate joint density $f_{X,Y}(x, y)$ at $y = 13$ and rescales it by the marginal density $f_Y(13)$ so the resulting curve integrates to $1$. Comparing $f_{X \mid Y}(x \mid 12.5 \le Y \le 13.5)$ with the unconditional marginal density $f_X(x)$ highlights two major effects of conditioning:
+
+* **Location Shift:** The mean shifts upward from $E[X] = 80$ to $E[X \mid Y \approx 13] \approx 89$ because students who study around $13$ hours achieve higher scores than the overall student population.
+* **Variance Reduction:** The standard deviation shrinks from $\sigma_X \approx 10.82$ down to $\sigma_{X \mid Y} \approx 6.00$ because knowing $Y$ removes the variation in exam scores attributable to differences in study time. Since $f_{X \mid Y}(x \mid y) \neq f_X(x)$, $X$ and $Y$ are clearly dependent.
+
+# Conclusion
+In this assessment, Monte Carlo simulations in R were used to investigate stochastic independence, sums of independent random variables, and conditional probability distributions across both discrete and continuous settings:
+
+* **Part 1 (Stochastic Independence):** Using $n = 3{,}000$ independently generated observations from $X \sim \text{Binomial}(6, 0.35)$ and $Y \sim \text{Binomial}(5, 0.50)$, numerical diagnostics ($r(X, Y) \approx 0$ and a non-significant chi-square test), graphical plots, and direct comparison of the empirical joint PMF $\hat{p}_{X,Y}(x, y)$ against the product of marginal PMFs $\hat{p}_X(x)\hat{p}_Y(y)$ confirmed that the factorization criterion holds up to minor sampling variation, demonstrating stochastic independence.
+* **Part 2 (Sums of Independent Random Variables):** Simulating $n = 6{,}000$ independent pairs from $X \sim \mathcal{N}(50, 64)$ and $Y \sim \mathcal{N}(30, 36)$ showed that the sum $S = X + Y$ follows a normal distribution centered at $\mu_S = 80$ with variance $\sigma_S^2 = 100$. The close agreement between theoretical and simulated values for $E[S] = E[X] + E[Y]$ and $\text{Var}(S) = \text{Var}(X) + \text{Var}(Y)$ empirically validated the linearity of expectation and additivity of variance for independent variables.
+* **Part 3 (Conditional Distributions — Discrete Case):** Modeling rainy days $Y \sim \text{Binomial}(3, 0.40)$ and umbrella sell-out days $X \mid (Y = y) \sim \text{Binomial}(3, 0.15 + 0.25y)$ over $n = 5{,}000$ simulated weekends illustrated how conditioning alters discrete probability mass. Specifically, conditioning on $Y = 2$ shifted the distribution of $X$ toward higher sell-out counts and increased the expected value from $E[X] \approx 1.35$ to $E[X \mid Y = 2] \approx 1.95$, confirming statistical dependence ($p_{X \mid Y}(x \mid 2) \neq p_X(x)$).
+* **Part 4 (Conditional Distributions — Continuous Case):** Simulating weekly study hours $Y \sim \mathcal{N}(10, 9)$ and exam scores $X \mid (Y = y) \sim \mathcal{N}(50 + 3y, 36)$ across $n = 5{,}000$ observations demonstrated the geometric and analytical behavior of the conditional density $f_{X \mid Y}(x \mid y) = \frac{f_{X,Y}(x, y)}{f_Y(y)}$. Conditioning on the narrow slice $12.5 \le Y \le 13.5$ shifted the mean exam score upward from $80$ to approximately $89$ while reducing the variance by roughly $69\%$ (from $\approx 117$ down to $\approx 36$), showing how conditioning on a dependent variable both relocates the center and reduces uncertainty.
+
+Overall, these computational experiments reinforce the theoretical relationships between joint, marginal, and conditional distributions and demonstrate how R simulation serves as an effective tool for verifying probability laws.
+
+
+
