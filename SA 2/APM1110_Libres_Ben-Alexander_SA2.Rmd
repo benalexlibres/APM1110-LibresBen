@@ -1,0 +1,781 @@
+---
+title: "Summative Assessment 2: Real-World Applications of Probability Distributions"
+subtitle: "Libres, Ben Alexander"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+  toc_depth: 2
+---
+
+```{r setup, include=FALSE}
+Sys.setenv(RSTUDIO_PANDOC = "/usr/local/bin")
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Part 1: Data Set Exploration and Preparation of the UCI Abalone Dataset
+
+## Data Set Overview
+This analysis uses the UCI Abalone Dataset (abalone.data), obtained from the UCI Machine Learning Repository 
+
+([https://archive.ics.uci.edu/dataset/1/abalone](https://archive.ics.uci.edu/dataset/1/abalone)). 
+
+The dataset contains 4,177 observations of abalone specimens collected for biological and age-estimation research, where physical shell dimensions and weights are examined alongside shell-ring counts (with estimated age in years given by $\text{Rings} + 1.5$).
+
+```{r}
+# 1. Verify working directory and locate downloaded data inside VS Code workspace
+cat("Working Directory:", getwd(), "\n")
+print(list.files("abalone", pattern = "abalone.*\\.csv|abalone.*\\.data", ignore.case = TRUE))
+
+# Load dataset (adjust filename if yours is named "abalone.csv")
+data_path <- "abalone/abalone.data"
+stopifnot(file.exists(data_path))
+
+col_names <- c(
+  "Sex", "Length", "Diameter", "Height",
+  "Whole_Weight", "Shucked_Weight", "Viscera_Weight", "Shell_Weight", "Rings"
+)
+
+# UCI abalone.data has no header row
+abalone <- read.csv(data_path, header = FALSE, col.names = col_names, stringsAsFactors = FALSE)
+abalone$Sex <- factor(abalone$Sex, levels = c("M", "F", "I"), labels = c("Male", "Female", "Infant"))
+
+cat("\nDimensions (rows, columns):", dim(abalone), "\n")
+head(abalone, 6)
+```
+
+## Three Random Variables from the Abalone Dataset
+For this study, we focus on three quantitative variables treated as random variables, along with one categorical grouping variable:
+
+**$X_1$ (Length)**: Longest shell measurement in millimeters; a continuous ratio random variable (true zero point and equal intervals between measurements).
+
+**$X_2$ (Whole_Weight)**: Total weight of the whole abalone in grams; a continuous ratio random variable (meaningful zero and proportional ratios).
+
+**$X_3$ (Rings)**: Number of shell rings used to estimate age (Rings + 1.5 years); a discrete ratio (count) random variable taking non-negative integer values with a true zero.
+
+**Sex**: Biological classification (Male, Female, Infant), treated as a nominal categorical factor for group comparisons.
+
+## Data Preparation and Cleaning
+```{r}
+missing_counts <- colSums(is.na(abalone))
+dup_count      <- sum(duplicated(abalone))
+zero_height    <- sum(abalone$Height == 0, na.rm = TRUE)
+large_height   <- sum(abalone$Height > 0.25, na.rm = TRUE) # Extreme height check (in meters)
+nonpos_weights <- sapply(abalone[, c("Length", "Diameter", "Height",
+                                    "Whole_Weight", "Shucked_Weight",
+                                    "Viscera_Weight", "Shell_Weight")],
+                         function(v) sum(v <= 0, na.rm = TRUE))
+
+cat("\n--- Data Quality Checks ---\n")
+print(missing_counts)
+cat("Duplicate rows:", dup_count, "\n")
+cat("Observations with Height == 0:", zero_height, "\n")
+cat("Observations with Height > 0.25:", large_height, "\n")
+cat("Zero or negative counts in physical measurements:\n")
+print(nonpos_weights)
+
+# Clean dataset: remove rows with zero Height so physical dimensions are positive
+abalone_clean <- subset(abalone, Height > 0)
+cat("Rows before cleaning:", nrow(abalone), "| Rows after removing Height == 0:", nrow(abalone_clean), "\n")
+```
+Before computing summary statistics or fitting probability models, we verified the workspace path, assigned descriptive column headers (since the raw UCI file lacks a header row), and checked for data anomalies:
+
+Checked each column for NA values (colSums(is.na(abalone))) and exact duplicate records (sum(duplicated(abalone))), finding 0 missing values and 0 duplicate rows.
+
+Unusual Values (Height == 0): Inspection of physical measurements identified 2 observations where Height equals zero, which is biologically impossible for a physical shell measurement and likely reflects measurement rounding or recording error in very small specimens. To keep physical dimensions strictly positive for subsequent analysis, we filtered out records with Height <= 0 (abalone_clean), retaining 4175 observations.
+
+## Summary Statistics and Exploratory Visualizations
+```{r}
+print(summary(abalone_clean))
+
+# Detailed mean and SD for selected quantitative random variables
+selected_vars <- c("Length", "Whole_Weight", "Rings")
+desc_stats <- data.frame(
+  N        = sapply(abalone_clean[selected_vars], length),
+  Mean     = sapply(abalone_clean[selected_vars], mean),
+  SD       = sapply(abalone_clean[selected_vars], sd),
+  Median   = sapply(abalone_clean[selected_vars], median),
+  IQR      = sapply(abalone_clean[selected_vars], IQR),
+  Min      = sapply(abalone_clean[selected_vars], min),
+  Max      = sapply(abalone_clean[selected_vars], max),
+  row.names = selected_vars
+)
+cat("\n--- Key Random Variables Summary ---\n")
+print(round(desc_stats, 4), row.names = TRUE)
+
+# Breakdown of Sex counts
+cat("\n--- Counts by Sex ---\n")
+print(table(abalone_clean$Sex))
+
+# Exploratory Visualizations
+par(mfrow = c(2, 2))
+
+# Bar plot of categorical variable Sex
+barplot(table(abalone_clean$Sex),
+        col = c("steelblue", "salmon", "gold"),
+        main = "Count by Sex",
+        ylab = "Frequency")
+
+# Histogram of Whole Weight
+hist(abalone_clean$Whole_Weight,
+     breaks = 35,
+     col = "lightblue", border = "white",
+     main = "Distribution of Whole Weight",
+     xlab = "Whole Weight")
+
+# Histogram of Rings (discrete count)
+hist(abalone_clean$Rings,
+     breaks = 25,
+     col = "lightgreen", border = "white",
+     main = "Distribution of Rings",
+     xlab = "Rings")
+
+# Boxplot of Whole Weight across Sex
+boxplot(Whole_Weight ~ Sex, data = abalone_clean,
+        col = c("steelblue", "salmon", "gold"),
+        main = "Whole Weight by Sex",
+        xlab = "Sex", ylab = "Whole Weight")
+
+par(mfrow = c(1, 1))
+```
+
+### Summary statistics
+(summary(), mean(), sd(), median(), IQR()) were computed on the cleaned dataset to establish baseline center, spread, and shape prior to inspecting graphical displays. Because numerical summaries alone can mask distributional shape or group differences, we generated a $2 \times 2$ panel (par(mfrow = c(2, 2))) to document each variable visually:  
+
+**Top-Left — Bar Plot of Sex** (barplot(table(abalone_clean$Sex))): Displays the frequency counts across Male, Female, and Infant observations. It documents the sample composition across categories and shows whether any sex group is over- or under-represented in the cleaned dataset.
+
+**Top-Right — Histogram of Whole_Weight** (hist(..., breaks = 35)): Groups continuous whole-weight values into equal-width bins to reveal overall distributional shape, concentration, and tail behavior. The distribution is right-skewed, with most observations concentrated at lower-to-moderate weights and a thinner right tail of heavier abalons (Mean = 0.8290 g, SD = 0.4903 g, Median = 0.8000 g).
+
+**Bottom-Left — Histogram of Rings** (hist(..., breaks = 25)): Illustrates the discrete count distribution of shell rings (Mean = 9.9351, SD = 3.2242, Median = 9). It highlights where most specimens cluster in ring count and shows right-tail spread toward older shells.
+
+**Bottom-Right — Side-by-Side Boxplots of Whole_Weight by Sex** (boxplot(Whole_Weight ~ Sex)): Compares the median (line inside the box), interquartile range (box height), whiskers, and potential outliers across Male, Female, and Infant groups. This plot makes group differences immediately visible—typically showing Infant specimens with lower weights and tighter spread than Male and Female specimens, alongside upper-tail points beyond the whiskers.
+
+### Notes on Empirical Findings and Modeling Implications
+The exploratory analysis of the UCI Abalone Dataset revealed that the three selected random variables (Length, Whole_Weight, Rings) exhibit distinct distributional characteristics. Length and Whole_Weight are continuous ratio variables, while Rings is a discrete count variable. The presence of right-skewness in Whole_Weight and Rings suggests that parametric modeling may require transformations or non-normal assumptions. The categorical variable Sex provides a natural grouping factor for comparative analyses, allowing for the examination of differences in physical characteristics across biological classifications. These insights will inform subsequent probability distribution modeling and hypothesis testing in Part 2 of the assessment.
+
+# Part 2: Functions of Random Variables 
+
+## Definition of Random Variable $X$ and Its Empirical Distribution
+
+Let the continuous quantitative random variable $X$ denote the **whole weight** (`Whole_Weight`, measured in grams) of an abalone specimen in the cleaned dataset (`abalone_clean`, $n = 4175$ observations).
+
+```{r}
+# Define random variable X = Whole_Weight (in grams) from cleaned dataset
+X <- abalone_clean$Whole_Weight
+n_X <- length(X)
+
+cat("Random Variable X: Whole_Weight (grams)\n")
+cat("Number of observations (n):", n_X, "\n")
+
+# Construct the Empirical Cumulative Distribution Function (ECDF)
+# F_hat_X(x) = (1 / n) * sum(X_i <= x)
+ecdf_X <- ecdf(X)
+
+# Evaluate ECDF at key quantiles and sample points
+eval_points <- quantile(X, probs = c(0.10, 0.25, 0.50, 0.75, 0.90))
+emp_cdf_table <- data.frame(
+  Quantile = names(eval_points),
+  x_value  = as.numeric(eval_points),
+  F_hat_X  = ecdf_X(as.numeric(eval_points))
+)
+cat("\n--- Empirical CDF Evaluated at Key Quantiles ---\n")
+print(emp_cdf_table, digits = 4, row.names = FALSE)
+
+# Empirical Probability Mass / Relative Frequency Distribution
+# Each observed value x_i carries empirical weight 1/n (or count(x)/n for repeated values)
+emp_pmf_X <- prop.table(table(X))
+cat("\nNumber of distinct observed values of X:", length(emp_pmf_X), "\n")
+cat("Sum of empirical probabilities:", sum(emp_pmf_X), "\n")
+
+# Visualize the Empirical Distribution (Histogram/Density + ECDF)
+par(mfrow = c(1, 2))
+
+hist(X, breaks = 35, probability = TRUE,
+     col = "lightblue", border = "white",
+     main = "Empirical Density of X (Whole Weight)",
+     xlab = "x (Whole Weight in grams)", ylab = "Density")
+lines(density(X), col = "darkblue", lwd = 2)
+
+plot(ecdf_X,
+     col = "firebrick", lwd = 2, verticals = TRUE, do.points = FALSE,
+     main = "Empirical CDF of X: F_hat_X(x)",
+     xlab = "x (Whole Weight in grams)", ylab = "F_hat_X(x)")
+grid()
+
+par(mfrow = c(1, 1))
+```
+Using the observed sample $x_1, x_2, \dots, x_n$, the **empirical probability distribution** of $X$ assigns probability mass $\frac{1}{n}$ to each observed realization (or relative frequency $\hat{p}_X(x) = \frac{1}{n}\sum_{i=1}^n \mathbb{I}(X_i = x)$ to each distinct observed value $x$), and defines the **empirical cumulative distribution function (ECDF)** as:
+
+$$\hat{F}_X(x) = \frac{1}{n} \sum_{i=1}^{n} \mathbb{I}(X_i \le x), \quad x \in \mathbb{R}$$
+
+where $\mathbb{I}(X_i \le x)$ is the indicator function equal to $1$ if $X_i \le x$ and $0$ otherwise.
+
+* **Empirical Support & Discretization Note:** Although physical weight is conceptually a continuous ratio measurement, the recorded observations take $2427$ distinct values bounded between $\min(X) = 0.002$ g and $\max(X) = 2.8255$ g, with empirical probabilities summing to $1$.
+* **Graphical Behavior:** The empirical histogram and kernel density curve show a unimodal, moderately right-skewed distribution concentrated below $1.5$ g, while the step-function ECDF $\hat{F}_X(x)$ increases monotonically from $0$ to $1$, rising steepest through the dense middle quantiles ($Q_1 = 0.44225$ g, Median $= 0.8000$ g, $Q_3 = 1.1535$ g).
+
+## Defining a New Random Variable $Y$ as a Function of $X$
+We define a new random variable $Y$ as a linear transformation of $X$:
+
+```{r}
+# Define Transformation Y = g(X) = ln(1 + X) ---
+Y <- log(1 + X)
+
+cat("--- Summary of Transformed Variable Y = ln(1 + X) ---\n")
+print(summary(Y))
+```
+To stabilize right-skewness and compress extreme upper-tail weights while preserving zero at the origin, we define the strictly increasing, continuous transformation:
+
+$$Y = g(X) = \ln(1 + X)$$
+
+Since `Whole_Weight` satisfies $X > 0$ across all cleaned observations, the support of $Y$ is strictly positive ($Y > 0$), bounded empirically between $\min(Y) = 0.0019980027$ and $\max(Y) = 1.3416891777$.
+
+## Empirical Verification of the CDF Relationship $F_Y(y) = F_X(e^y - 1)$
+```{r}
+ecdf_X <- ecdf(X)
+ecdf_Y <- ecdf(Y)
+
+y_grid <- quantile(Y, probs = c(0.10, 0.25, 0.50, 0.75, 0.90))
+cdf_check <- data.frame(
+  y            = as.numeric(y_grid),
+  x_equiv      = exp(as.numeric(y_grid)) - 1,
+  F_hat_Y_y    = ecdf_Y(as.numeric(y_grid)),
+  F_hat_X_inv  = ecdf_X(exp(as.numeric(y_grid)) - 1),
+  Abs_Diff     = abs(ecdf_Y(as.numeric(y_grid)) - ecdf_X(exp(as.numeric(y_grid)) - 1))
+)
+
+cat("\n--- Empirical Verification of F_Y(y) = F_X(e^y - 1) ---\n")
+print(cdf_check, digits = 6, row.names = FALSE)
+```
+
+Because $g(x) = \ln(1 + x)$ is strictly increasing on $x \ge 0$, its inverse transformation is $x = g^{-1}(y) = e^y - 1$ for $y \ge 0$. Applying the CDF method yields:
+
+$$F_Y(y) = P(Y \le y) = P\bigl(\ln(1 + X) \le y\bigr) = P\bigl(1 + X \le e^y\bigr) = P\bigl(X \le e^y - 1\bigr) = F_X(e^y - 1), \quad y \ge 0$$
+
+For $y < 0$, $F_Y(y) = 0$ because $X > 0 \implies Y > 0$. Evaluating both $\hat{F}_Y(y)$ and $\hat{F}_X(e^y - 1)$ across sample quantiles confirms exact empirical agreement ($\text{Abs\_Diff} = 0$), and their plotted step curves overlap identically.
+
+## Calculating given problems: 
+```{r}
+E_X    <- mean(X)
+E_gX   <- mean(log(1 + X))          # LOTUS: E[g(X)] = (1/n) * sum(ln(1 + x_i))
+E_Y    <- mean(Y)                   # Direct sample mean of Y (identical to E[g(X)])
+E_X2   <- mean(X^2)                 # Second raw moment E[X^2]
+Var_X  <- E_X2 - (E_X)^2            # Empirical variance of X
+E_Y2   <- mean(Y^2)
+Var_Y  <- E_Y2 - (E_Y)^2            # Empirical variance of Y
+
+moments_table <- data.frame(
+  Quantity = c("E[X]", "E[g(X)] via LOTUS", "E[Y] direct", "E[X^2]", "Var(X)", "Var(Y)"),
+  Value    = c(E_X, E_gX, E_Y, E_X2, Var_X, Var_Y)
+)
+
+cat("\n--- Moments, LOTUS, and Variances ---\n")
+print(moments_table, digits = 6, row.names = FALSE)
+```
+Using the empirical distribution (assigning probability weight $\frac{1}{n}$ to each observation $x_i$) and the **Law of the Unconscious Statistician (LOTUS)** for $E[g(X)] = \frac{1}{n}\sum_{i=1}^n g(x_i)$:
+
+* **$E[X] = 0.8290045509$ g:** The average whole weight of an abalone specimen in the cleaned sample.
+* **$E[g(X)] = E[\ln(1 + X)] = 0.5680578588$:** Computed directly from the empirical distribution of $X$ via LOTUS without explicitly deriving the density of $Y$; it matches the direct sample mean $\bar{Y} = 0.5680578588$ identically. Note that by Jensen's inequality (since $\ln(1 + x)$ is strictly concave), $E[\ln(1 + X)] < \ln(1 + E[X])$, with $0.5680578588 < \ln(1.8290045509) \approx 0.6037718576$.
+* **$E[X^2] = 0.9276333916\text{ g}^2$:** The second raw moment of whole weight.
+* **$\text{Var}(X) = E[X^2] - (E[X])^2 = 0.2404424372\text{ g}^2$:** Measures the dispersion of whole weight around its mean ($\text{SD}(X) = 0.4903493012$ g).
+* **$\text{Var}(Y) = E[Y^2] - (E[Y])^2 = 0.0719776210$:** Substantially smaller than $\text{Var}(X)$ because the logarithmic transformation compresses large values and reduces right-tail spread.
+
+## Empirical Moment Generating Function (MGF)
+The empirical Moment Generating Function of $X$ is defined as:
+
+$$\hat{M}_X(t) = \frac{1}{n} \sum_{i=1}^{n} e^{t x_i}, \quad t \in \mathbb{R}$$
+
+Because the empirical distribution has bounded finite support ($0 < x_i \le \max(X)$), $\hat{M}_X(t)$ exists for all finite $t \in \mathbb{R}$, equals $\hat{M}_X(0) = 1$, and increases convexly with $t$ (taking values from $0.6799354341$ at $t = -0.5$ to $1.5618111064$ at $t = 0.5$).
+
+Differentiating $\hat{M}_X(t)$ with respect to $t$ and evaluating at $t = 0$ recovers the empirical raw moments:
+
+$$\hat{M}'_X(0) = \left.\frac{1}{n}\sum_{i=1}^{n} x_i e^{t x_i}\right|_{t=0} = \frac{1}{n}\sum_{i=1}^{n} x_i = E[X] = 0.8290045509$$
+
+$$\hat{M}''_X(0) = \left.\frac{1}{n}\sum_{i=1}^{n} x_i^2 e^{t x_i}\right|_{t=0} = \frac{1}{n}\sum_{i=1}^{n} x_i^2 = E[X^2] = 0.9276333916$$
+```{r}
+M_hat_X <- function(t) {
+  sapply(t, function(ti) mean(exp(ti * X)))
+}
+
+t_vals <- c(-0.5, -0.2, -0.1, 0, 0.1, 0.2, 0.5)
+mgf_table <- data.frame(
+  t       = t_vals,
+  M_hat_X = M_hat_X(t_vals)
+)
+
+cat("\n--- Empirical MGF Evaluated at Selected Values of t ---\n")
+print(mgf_table, digits = 6, row.names = FALSE)
+
+# Numerical derivative check at t = 0 using central finite differences
+h <- 1e-5
+d1_M0 <- (M_hat_X(h) - M_hat_X(-h)) / (2 * h)
+d2_M0 <- (M_hat_X(h) - 2 * M_hat_X(0) + M_hat_X(-h)) / (h^2)
+
+cat(sprintf("\nFirst derivative M'_hat_X(0)  = %.6f  |  E[X]   = %.6f\n", d1_M0, E_X))
+cat(sprintf("Second derivative M''_hat_X(0) = %.6f  |  E[X^2] = %.6f\n", d2_M0, E_X2))
+
+# Graphs Comparing Original (X) and Transformed (Y) Distributions
+par(mfrow = c(2, 2))
+
+# 1. Histogram + Density of X
+hist(X, breaks = 35, probability = TRUE,
+     col = "lightblue", border = "white",
+     main = "Original Distribution: X (Whole Weight)",
+     xlab = "x (grams)")
+lines(density(X), col = "darkblue", lwd = 2)
+
+# 2. Histogram + Density of Y = ln(1 + X)
+hist(Y, breaks = 35, probability = TRUE,
+     col = "lightgreen", border = "white",
+     main = "Transformed Distribution: Y = ln(1 + X)",
+     xlab = "y = ln(1 + x)")
+lines(density(Y), col = "darkgreen", lwd = 2)
+
+# 3. Empirical CDF Comparison: F_hat_Y(y) vs F_hat_X(e^y - 1)
+y_seq <- seq(0, max(Y), length.out = 200)
+plot(ecdf_Y, col = "darkgreen", lwd = 2, verticals = TRUE, do.points = FALSE,
+     main = "CDF Check: F_Y(y) vs F_X(e^y - 1)",
+     xlab = "y", ylab = "Cumulative Probability")
+lines(y_seq, ecdf_X(exp(y_seq) - 1), col = "firebrick", lwd = 2, lty = 2)
+legend("bottomright",
+       legend = c("F_hat_Y(y)", "F_hat_X(e^y - 1)"),
+       col = c("darkgreen", "firebrick"), lwd = 2, lty = c(1, 2), bty = "n")
+
+# 4. Empirical MGF Plot M_hat_X(t)
+t_grid <- seq(-0.5, 0.5, length.out = 100)
+plot(t_grid, M_hat_X(t_grid), type = "l", lwd = 2, col = "purple",
+     main = "Empirical MGF: M_hat_X(t)",
+     xlab = "t", ylab = "M_hat_X(t)")
+abline(v = 0, h = 1, lty = 2, col = "gray50")
+
+par(mfrow = c(1, 1))
+```
+Numerical central-difference approximations at $t = 0$ confirm $\hat{M}'_X(0) \approx E[X]$ and $\hat{M}''_X(0) \approx E[X^2]$.
+
+**Comparison of Original and Transformed Graphs:** Comparing the top-left histogram of $X$ against the top-right histogram of $Y = \ln(1 + X)$ shows that the log transformation pulls in the upper tail, reduces skewness, and produces a noticeably more compact, symmetric distribution while preserving the exact quantile ordering verified in the CDF overlay plot.
+
+# Part 3: Joint and Marginal Distributions
+In this analysis, we explore the joint distribution of two continuous random variables: $X_1$ (Length) and $X_2$ (Whole_Weight). We will compute their empirical joint distribution, marginal distributions, and examine their relationship through scatter plots and correlation analysis.
+
+## Divide Length (X) and Whole_Weight (Y) into Quantile Categories
+Using tertile cutoffs, we categorize both Length and Whole_Weight into three ordered groups: Low, Medium, and High. This discretization allows us to construct a joint probability mass function (PMF) for the two variables.
+```{r}
+cut_length <- quantile(abalone_clean$Length, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE)
+cut_weight <- quantile(abalone_clean$Whole_Weight, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE)
+
+cat("--- Quantile Cutoffs for Length (X) ---\n")
+print(round(cut_length, 4))
+
+cat("\n--- Quantile Cutoffs for Whole_Weight (Y) ---\n")
+print(round(cut_weight, 4))
+
+# Discretize into ordered factors: Low, Medium, High
+X_cat <- cut(abalone_clean$Length,
+             breaks = cut_length,
+             labels = c("Low", "Medium", "High"),
+             include.lowest = TRUE)
+
+Y_cat <- cut(abalone_clean$Whole_Weight,
+             breaks = cut_weight,
+             labels = c("Low", "Medium", "High"),
+             include.lowest = TRUE)
+```
+
+To construct a discrete bivariate probability distribution from two continuous shell measurements, we define $X$ as categorized `Length` (in mm) and $Y$ as categorized `Whole_Weight` (in g), partitioning each variable at its empirical tertiles ($33.33\%$ and $66.67\%$ sample quantiles) using `include.lowest = TRUE`:
+
+* **Length ($X$) Category Boundaries:**
+  * **Low:** $0.0750 \le \text{Length} \le 0.4850$
+  * **Medium:** $0.4850 < \text{Length} \le 0.5900$
+  * **High:** $0.5900 < \text{Length} \le 0.8150$
+* **Whole Weight ($Y$) Category Boundaries:**
+  * **Low:** $0.0020 \le \text{Whole\_Weight} \le 0.5571666667$
+  * **Medium:** $0.5571666667 < \text{Whole\_Weight} \le 1.0298333333$
+  * **High:** $1.0298333333 < \text{Whole\_Weight} \le 2.8255$
+
+*(Note: Because tertile cutoffs split the sample into approximately equal thirds, each marginal category has a probability close to $1/3 \approx 0.3333$, with slight variations due to tied boundary measurements.)*
+
+## Construct Empirical Joint PMF
+The empirical joint PMF is defined for all category pairs $(x, y) \in \{\text{Low}, \text{Medium}, \text{High}\}^2$ as:
+
+$$\hat{p}_{X,Y}(x, y) = \hat{P}(X = x, Y = y) = \frac{n_{xy}}{n}$$
+
+where $n_{xy}$ is the observed count of specimens falling simultaneously into length category $x$ and weight category $y$, and $n = 4175$ is the total number of cleaned observations.
+
+* **Marginal PMF of Length ($\hat{p}_X$):** $\hat{p}_X(\text{Low}) = 0.3404$, $\hat{p}_X(\text{Medium}) = 0.3315$, $\hat{p}_X(\text{High}) = 0.3281$.
+* **Marginal PMF of Whole Weight ($\hat{p}_Y$):** $\hat{p}_Y(\text{Low}) = 0.3334$, $\hat{p}_Y(\text{Medium}) = 0.3332$, $\hat{p}_Y(\text{High}) = 0.3334$.
+
+1. **Joint probability that both Length and Whole Weight are at least Medium:**
+   $$\hat{P}(X \in \{\text{Medium}, \text{High}\},\; Y \in \{\text{Medium}, \text{High}\}) = \sum_{x \in \{\text{Medium}, \text{High}\}} \sum_{y in \{\text{Medium}, \text{High}\}} \hat{p}_{X,Y}(x, y) = 0.6412$$
+   This shows that $64.1198\%$ of all abalons fall in the upper two-thirds of both length and whole weight simultaneously.
+2. **Joint cumulative probability at $(\text{Medium}, \text{Medium})$:**
+   $$\hat{F}_{X,Y}(\text{Medium}, \text{Medium}) = \hat{P}(X \le \text{Medium},\; Y \le \text{Medium}) = \sum_{x \in \{\text{Low, Med}\}} \sum_{y \in \{\text{Low, Med}\}} \hat{p}_{X,Y}(x, y) = 0.6357$$
+3. **Off-diagonal discordant probability ($\text{Low}$ Length with $\text{Medium}$ or $\text{High}$ Weight):**
+   $$\hat{P}(X = \text{Low},\; Y \in \{\text{Medium}, \text{High}\}) = \hat{p}_{X,Y}(\text{Low}, \text{Medium}) + \hat{p}_{X,Y}(\text{Low}, \text{High}) = 0.0254$$
+   The low off-diagonal probability confirms how rarely a short-shelled specimen exhibits moderate or heavy whole weight.
+
+```{r}
+joint_counts <- table(Length = X_cat, Whole_Weight = Y_cat)
+joint_pmf    <- prop.table(joint_counts)
+
+cat("\n--- Joint Frequency Table (Counts) ---\n")
+print(addmargins(joint_counts))
+
+cat("\n--- Empirical Joint PMF p(x, y) = P(X = x, Y = y) ---\n")
+print(round(joint_pmf, 4))
+```
+
+## Obtain Marginal Probability Distributions
+I used the `rowSums()` and `colSums()` functions to compute the marginal PMFs of Length ($p_X(x)$) and Whole_Weight ($p_Y(y)$) from the joint PMF. The marginal distributions represent the probabilities of each category of one variable, regardless of the other variable.
+
+```{r}
+marg_X <- rowSums(joint_pmf)
+marg_Y <- colSums(joint_pmf)
+
+cat("\n--- Marginal PMF of Length p_X(x) ---\n")
+print(round(marg_X, 4))
+
+cat("\n--- Marginal PMF of Whole_Weight p_Y(y) ---\n")
+print(round(marg_Y, 4))
+
+# Combined Joint + Marginal Table (with row and column totals)
+joint_with_margins <- addmargins(joint_pmf)
+cat("\n--- Two-Way Joint PMF Table with Marginal Totals ---\n")
+print(round(joint_with_margins, 4))
+```
+
+## Verify Axioms & Marginal Consistency
+The joint PMF and marginal PMFs should satisfy the axioms of probability:
+1. Non-negativity: $p(x, y) \ge 0$ for all $(x, y)$.
+2. Normalization: $\sum_{x}\sum_{y} p(x, y) = 1$.
+3. Marginalization: $\sum_{y} p(x, y) = p_X(x)$ and $\sum_{x} p(x, y) = p_Y(y)$.
+
+```{r}
+total_joint_prob <- sum(joint_pmf)
+sum_marg_X       <- sum(marg_X)
+sum_marg_Y       <- sum(marg_Y)
+max_row_diff     <- max(abs(rowSums(joint_pmf) - marg_X))
+max_col_diff     <- max(abs(colSums(joint_pmf) - marg_Y))
+
+cat(sprintf("\nSum of all joint probabilities: %.6f\n", total_joint_prob))
+cat(sprintf("Sum of marginal p_X(x):         %.6f\n", sum_marg_X))
+cat(sprintf("Sum of marginal p_Y(y):         %.6f\n", sum_marg_Y))
+cat(sprintf("Max discrepancy (marginals):    %.2e\n", max(max_row_diff, max_col_diff)))
+```
+
+* **Unit Total Probability:** Every cell entry satisfies $0 \le \hat{p}_{X,Y}(x, y) \le 1$, and summing over all nine cells gives $\sum_{x}\sum_{y} \hat{p}_{X,Y}(x, y) = 1.0000$.
+* **Marginal Consistency:** Both marginal distributions sum to $\sum_{x} \hat{p}_X(x) = 1.0000$ and $\sum_{y} \hat{p}_Y(y) = 1.0000$, and match the row and column sums of the joint PMF table with zero discrepancy.
+
+## Calculate Joint Probabilities for Specified Ranges
+Using the joint PMF, we can compute probabilities for specific events involving both Length and Whole_Weight categories. For example:
+
+```{r}
+# Example A: P(Length in {Medium, High} AND Whole_Weight in {Medium, High})
+prob_med_high_both <- sum(joint_pmf[c("Medium", "High"), c("Medium", "High")])
+
+# Example B: P(Length == "Low" AND Whole_Weight %in% c("Medium", "High"))
+prob_lowX_medhighY <- sum(joint_pmf["Low", c("Medium", "High")])
+
+# Example C: Joint CDF at (Medium, Medium): P(Length <= Medium, Whole_Weight <= Medium)
+joint_cdf_med_med  <- sum(joint_pmf[c("Low", "Medium"), c("Low", "Medium")])
+
+cat(sprintf("\nP(Length in {Medium, High}, Whole_Weight in {Medium, High}) = %.4f\n", prob_med_high_both))
+cat(sprintf("P(Length = Low, Whole_Weight in {Medium, High})             = %.4f\n", prob_lowX_medhighY))
+cat(sprintf("Joint CDF F_{X,Y}(Medium, Medium) = P(X <= Med, Y <= Med)   = %.4f\n", joint_cdf_med_med))
+```
+
+1. **Joint probability that both Length and Whole Weight are at least Medium:**
+   $$\hat{P}(X \in \{\text{Medium}, \text{High}\},\; Y \in \{\text{Medium}, \text{High}\}) = \sum_{x \in \{\text{Medium}, \text{High}\}} \sum_{y \in \{\text{Medium}, \text{High}\}} \hat{p}_{X,Y}(x, y) = 0.6412$$
+   This shows that $64.1198\%$ of all abalons fall in the upper two-thirds of both length and whole weight simultaneously.
+2. **Joint cumulative probability at $(\text{Medium}, \text{Medium})$:**
+   $$\hat{F}_{X,Y}(\text{Medium}, \text{Medium}) = \hat{P}(X \le \text{Medium},\; Y \le \text{Medium}) = \sum_{x \in \{\text{Low, Med}\}} \sum_{y \in \{\text{Low, Med}\}} \hat{p}_{X,Y}(x, y) = 0.6357$$
+3. **Off-diagonal discordant probability ($\text{Low}$ Length with $\text{Medium}$ or $\text{High}$ Weight):**
+   $$\hat{P}(X = \text{Low},\; Y \in \{\text{Medium}, \text{High}\}) = \hat{p}_{X,Y}(\text{Low}, \text{Medium}) + \hat{p}_{X,Y}(\text{Low}, \text{High}) = 0.0254$$
+   This low off-diagonal probability confirms how rarely a short-shelled specimen exhibits moderate or heavy whole weight.
+
+## Visualizations of the Joint Distribution
+
+```{r}
+par(mfrow = c(1, 2))
+
+# 1. Clustered / Grouped Bar Plot of Joint PMF p(x, y)
+barplot(t(joint_pmf),
+        beside = TRUE,
+        col = c("skyblue", "steelblue", "navy"),
+        ylim = c(0, max(joint_pmf) + 0.08),
+        xlab = "Length Category (X)",
+        ylab = "Joint Probability p(x, y)",
+        main = "Joint PMF of Length & Whole Weight")
+legend("top",
+       legend = c("Weight: Low", "Weight: Medium", "Weight: High"),
+       fill = c("skyblue", "steelblue", "navy"),
+       horiz = TRUE, cex = 0.8, bty = "n")
+
+# 2. Mosaic Plot showing joint proportions and conditional shifts
+mosaicplot(joint_counts,
+           col = c("skyblue", "steelblue", "navy"),
+           main = "Mosaic Plot: Length vs. Whole Weight",
+           xlab = "Length (X)",
+           ylab = "Whole Weight (Y)")
+
+par(mfrow = c(1, 1))
+```
+
+Both the **grouped bar plot** and the **mosaic plot** reveal a strong, diagonal concentration of probability mass along $(\text{Low}, \text{Low})$, $(\text{Medium}, \text{Medium})$, and $(\text{High}, \text{High})$, while the off-diagonal corners—$(\text{Low}, \text{High})$ and $(\text{High}, \text{Low})$—are nearly empty. Biologically, shell length and whole body weight scale together strongly: larger shells enclose greater tissue mass, producing a pronounced positive association between $X$ and $Y$.
+
+# Part 4: Conditional Distributions and Stochastic Independence
+## A. Conditional Distributions
+### Conditional PMF of Whole_Weight and Length
+Using the empirical joint PMF $\hat{p}_{X,Y}(x, y)$ of categorized `Length` ($X$) and `Whole_Weight` ($Y$) from Part III, the conditional probability mass function of $Y$ given $X = x$ is computed as:
+
+$$\hat{p}_{Y \mid X}(y \mid x) = \hat{P}(Y = y \mid X = x) = \frac{\hat{p}_{X,Y}(x, y)}{\hat{p}_X(x)}, \quad \hat{p}_X(x) > 0$$
+```{r}
+# Conditional PMF of Whole_Weight (Y) given Length (X): p_{Y|X}(y | x) = p(x, y) / p_X(x)
+cond_Y_given_X <- sweep(joint_pmf, 1, marg_X, "/")
+
+# Conditional PMF of Length (X) given Whole_Weight (Y): p_{X|Y}(x | y) = p(x, y) / p_Y(y)
+cond_X_given_Y <- sweep(joint_pmf, 2, marg_Y, "/")
+
+cat("--- Part IV-A: Conditional PMF P(Whole_Weight = y | Length = x) ---\n")
+print(round(cond_Y_given_X, 4))
+cat("Row sums check (must equal 1):", round(rowSums(cond_Y_given_X), 4), "\n")
+
+cat("\n--- Part IV-A: Conditional PMF P(Length = x | Whole_Weight = y) ---\n")
+print(round(cond_X_given_Y, 4))
+cat("Column sums check (must equal 1):", round(colSums(cond_X_given_Y), 4), "\n")
+```
+
+### Visualization
+```{r}
+barplot(t(cond_Y_given_X),
+        beside = FALSE,
+        col = c("skyblue", "steelblue", "navy"),
+        xlab = "Conditioning Category: Length (X)",
+        ylab = "Conditional Probability P(Y = y | X = x)",
+        main = "Conditional PMF of Whole Weight Given Length")
+legend("topright",
+       legend = c("Weight: Low", "Weight: Medium", "Weight: High"),
+       fill = c("skyblue", "steelblue", "navy"),
+       bg = "white", cex = 0.85)
+```
+* **Verification:** Every row of the conditional table $\hat{p}_{Y \mid X}(y \mid x)$ is non-negative and sums to $1.0000$.
+* **Interpretation Across Conditioning Categories:** As shown in both the conditional probability table and the stacked bar chart, conditioning on $X$ dramatically shifts the probability distribution of `Whole_Weight`:
+  * Given $X = \text{Low}$, $\hat{p}_{Y \mid X}(\text{Low} \mid \text{Low}) = 0.9254$, meaning nearly all short-shelled abalones fall in the lowest weight tier.
+  * Given $X = \text{Medium}$, probability mass concentrates heavily in the middle weight tier ($\hat{p}_{Y \mid X}(\text{Medium} \mid \text{Medium}) = 0.8353$).
+  * Given $X = \text{High}$, $\hat{p}_{Y \mid X}(\text{High} \mid \text{High}) = 0.9058$, confirming that long-shelled specimens overwhelmingly occupy the heaviest weight category.
+
+## B. Conditional Distributions for Continuous Variables
+### Conditional Summary Statistics of Whole_Weight Given Sex
+```{r}
+cond_stats_sex <- data.frame(
+  Sex      = levels(abalone_clean$Sex),
+  N        = as.numeric(tapply(abalone_clean$Whole_Weight, abalone_clean$Sex, length)),
+  Mean     = as.numeric(tapply(abalone_clean$Whole_Weight, abalone_clean$Sex, mean)),
+  Variance = as.numeric(tapply(abalone_clean$Whole_Weight, abalone_clean$Sex, var)),
+  SD       = as.numeric(tapply(abalone_clean$Whole_Weight, abalone_clean$Sex, sd)),
+  Median   = as.numeric(tapply(abalone_clean$Whole_Weight, abalone_clean$Sex, median)),
+  IQR      = as.numeric(tapply(abalone_clean$Whole_Weight, abalone_clean$Sex, IQR))
+)
+
+cat("\n--- Part IV-B: Conditional Summary of Whole_Weight Given Sex ---\n")
+print(cond_stats_sex, digits = 4, row.names = FALSE)
+```
+
+### Visualizations: Overlaid Kernel Densities & Side-by-Side Boxplots
+```{r}
+par(mfrow = c(1, 2))
+
+d_male   <- density(abalone_clean$Whole_Weight[abalone_clean$Sex == "Male"])
+d_female <- density(abalone_clean$Whole_Weight[abalone_clean$Sex == "Female"])
+d_infant <- density(abalone_clean$Whole_Weight[abalone_clean$Sex == "Infant"])
+
+plot(d_infant,
+     xlim = range(abalone_clean$Whole_Weight),
+     ylim = c(0, max(c(d_male$y, d_female$y, d_infant$y)) * 1.05),
+     col = "goldenrod3", lwd = 2,
+     main = "Conditional Density: Whole Weight | Sex",
+     xlab = "Whole Weight (g)", ylab = "Density")
+lines(d_male,   col = "steelblue", lwd = 2)
+lines(d_female, col = "firebrick", lwd = 2)
+legend("topright",
+       legend = c("Male", "Female", "Infant"),
+       col = c("steelblue", "firebrick", "goldenrod3"),
+       lwd = 2, bty = "n")
+
+boxplot(Whole_Weight ~ Sex, data = abalone_clean,
+        col = c("steelblue", "firebrick", "gold"),
+        main = "Whole Weight Distribution by Sex",
+        xlab = "Sex", ylab = "Whole Weight (g)")
+
+par(mfrow = c(1, 1))
+```
+Examining the continuous variable `Whole_Weight` ($W$) conditioned on the categorical variable `Sex` $\in \{\text{Male}, \text{Female}, \text{Infant}\}$ reveals clear biological differences across life stages:
+
+* **Conditional Means and Variances:**
+  * **Male:** $E[W \mid \text{Male}] = 0.9914594$ g, $\text{Var}(W \mid \text{Male}) = 0.2214468\text{ g}^2$ ($\text{SD} = 0.4705814$ g).
+  * **Female:** $E[W \mid \text{Female}] = 1.0465321$ g, $\text{Var}(W \mid \text{Female}) = 0.1851721\text{ g}^2$ ($\text{SD} = 0.4303163$ g).
+  * **Infant:** $E[W \mid \text{Infant}] = 0.4315869$ g, $\text{Var}(W \mid \text{Infant}) = 0.0820095\text{ g}^2$ ($\text{SD} = 0.2863730$ g).
+
+* **Comparison of Joint vs. Product of Marginals:** Because $X$ and $Y$ were partitioned into tertiles, under independence every cell in $p_X(x)p_Y(y)$ would equal approximately $\frac{1}{3} \times \frac{1}{3} \approx 0.1111$. In contrast, the empirical joint PMF places $0.3149700599$, $0.2768862275$, and $0.2972455090$ along the main diagonal, yielding a maximum absolute discrepancy of $\max_{x,y} |\hat{p}_{X,Y}(x, y) - \hat{p}_X(x)\hat{p}_Y(y)| = 0.2015$.
+
+* **Effect of Independence on Mean and Variance:**
+  * By linearity of expectation, the expected sum is preserved regardless of dependence: $E[S_{\text{paired}}] = E[U] + E[V] = 0.5401291018$ g, matching $E[S_{\text{indep}}] \approx 0.5397661000$ g from the seeded resample.
+  * However, the variance differs substantially because $\text{Var}(U + V) = \text{Var}(U) + \text{Var}(V) + 2\text{Cov}(U,V)$. In the original paired data, $U$ and $V$ are strongly positively correlated ($r = 0.9319243283$), so the positive covariance term $2\text{Cov}(U,V) = 0.0453425902$ inflates the variance of $S_{\text{paired}}$ to $0.1066196579\text{ g}^2$. When $U_{\text{ind}}$ and $V_{\text{ind}}$ are drawn independently, $\text{Cov}(U_{\text{ind}},V_{\text{ind}}) \approx 0$, reducing the seeded resampled variance of $S_{\text{indep}}$ to $0.0615203482\text{ g}^2$, closely equal to $\text{Var}(U)+\text{Var}(V)=0.0612770676\text{ g}^2$. Graphically, the density of $S_{\text{indep}}$ is noticeably narrower and taller around the center than the wider, heavier-tailed density of $S_{\text{paired}}$.
+* **Moment Generating Function (MGF) Multiplication Property:**
+
+  Evaluating at $t=0.2$ confirms that $\hat{M}_{S_{\text{indep}}}(0.2)=1.1153800788$ closely matches $\hat{M}_U(0.2)\hat{M}_V(0.2)=1.1154553140$, whereas $\hat{M}_{S_{\text{paired}}}(0.2)=1.1164864221$ is slightly larger due to positive dependence between shucked weight and viscera weight.
+
+# Part 5: Limit Theorems
+For this section, we focus on the nonnegative discrete variable `Rings` ($R$), which represents the number of growth rings in the abalone shell and serves as a proxy for age. We use empirical resampling to examine Markov's inequality, Chebyshev's inequality, the Weak Law of Large Numbers (WLLN), and the Central Limit Theorem (CLT).
+
+```{r}
+set.seed(1110)
+
+R <- abalone_clean$Rings
+N_pop <- length(R)
+mu_R <- mean(R)
+var_R <- mean((R - mu_R)^2)
+sigma_R <- sqrt(var_R)
+
+cat("Empirical Population Parameters of Rings:\n")
+cat(sprintf("N = %d | mu = %.4f | Var(R) = %.4f | sigma = %.4f\n\n",
+            N_pop, mu_R, var_R, sigma_R))
+```
+
+## A. Markov's and Chebyshev's Inequalities
+```{r}
+a_markov <- 15
+markov_bound <- mu_R / a_markov
+emp_prob_markov <- mean(R >= a_markov)
+
+k_cheb <- 6
+cheb_bound <- var_R / k_cheb^2
+emp_prob_cheb <- mean(abs(R - mu_R) >= k_cheb)
+
+ineq_table <- data.frame(
+  Inequality = c("Markov: P(Rings >= 15)", "Chebyshev: P(|Rings - mu| >= 6)"),
+  Theoretical_Bound = c(markov_bound, cheb_bound),
+  Empirical_Prob = c(emp_prob_markov, emp_prob_cheb),
+  Ratio_Emp_to_Bound = c(emp_prob_markov / markov_bound,
+                          emp_prob_cheb / cheb_bound)
+)
+
+cat("--- Part V-A: Markov's and Chebyshev's Inequalities ---\n")
+print(ineq_table, digits = 4, row.names = FALSE)
+```
+
+1. **Markov's Inequality:** Since $R \ge 0$ and $E[R] = `r sprintf("%.4f", mu_R)`, the Markov bound is
+$$P(R \ge 15) \le \frac{E[R]}{15} = `r sprintf("%.4f", markov_bound)`.$$
+The empirical probability is $\hat P(R \ge 15) = `r sprintf("%.4f", emp_prob_markov)`$.
+
+2. **Chebyshev's Inequality:** With $\operatorname{Var}(R) = `r sprintf("%.4f", var_R)`$, Chebyshev's inequality gives
+$$P(|R-\mu| \ge 6) \le \frac{\operatorname{Var}(R)}{6^2} = `r sprintf("%.4f", cheb_bound)`.$$
+The empirical probability is $\hat P(|R-\mu| \ge 6) = `r sprintf("%.4f", emp_prob_cheb)`$.
+
+Both inequalities provide distribution-free upper bounds rather than exact probabilities.
+
+## B. Weak Law of Large Numbers (WLLN)
+To demonstrate the WLLN, we resample from the empirical distribution of `Rings` with replacement, compute sample means for several sample sizes, and observe concentration around $\mu_R$.
+
+```{r}
+sample_sizes <- c(10, 30, 50, 100)
+n_reps <- 1000
+eps <- 0.5
+
+wlln_means <- list()
+wlln_summary <- data.frame(
+  n = integer(),
+  Mean_of_Sample_Means = numeric(),
+  SD_of_Sample_Means = numeric(),
+  Theoretical_SE = numeric(),
+  Prob_Within_0.5 = numeric()
+)
+
+for (n in sample_sizes) {
+  sim_mat <- matrix(sample(R, size = n * n_reps, replace = TRUE),
+                    nrow = n_reps, ncol = n)
+  x_bars <- rowMeans(sim_mat)
+  wlln_means[[as.character(n)]] <- x_bars
+
+  wlln_summary <- rbind(wlln_summary, data.frame(
+    n = n,
+    Mean_of_Sample_Means = mean(x_bars),
+    SD_of_Sample_Means = sd(x_bars),
+    Theoretical_SE = sigma_R / sqrt(n),
+    Prob_Within_0.5 = mean(abs(x_bars - mu_R) < eps)
+  ))
+}
+
+cat("--- Part V-B: Weak Law of Large Numbers Summary ---\n")
+print(wlln_summary, digits = 4, row.names = FALSE)
+
+par(mfrow = c(1, 2))
+boxplot(wlln_means,
+        col = c("lightblue", "skyblue", "steelblue", "navy"),
+        xlab = "Sample Size (n)",
+        ylab = "Sample Mean of Rings",
+        main = "WLLN: Concentration of Sample Means")
+abline(h = mu_R, col = "firebrick", lwd = 2, lty = 2)
+legend("topright", legend = sprintf("Empirical mu = %.2f", mu_R),
+       col = "firebrick", lwd = 2, lty = 2, bty = "n")
+
+single_draw <- sample(R, size = 1000, replace = TRUE)
+running_mean <- cumsum(single_draw) / seq_along(single_draw)
+plot(seq_along(single_draw), running_mean, type = "l",
+     col = "darkblue", lwd = 1.5,
+     xlab = "Sample Size (n)", ylab = "Cumulative Sample Mean",
+     main = "Running Sample Mean Convergence")
+abline(h = mu_R, col = "firebrick", lwd = 2, lty = 2)
+par(mfrow = c(1, 1))
+```
+
+As $n$ increases, the average of the sample means remains close to $\mu_R$, while the standard deviation shrinks approximately as $\sigma_R/\sqrt n$. The proportion of sample means within $0.5$ of $\mu_R$ increases, illustrating
+$$\bar R_n \xrightarrow{p}\mu_R.$$
+
+## C. Central Limit Theorem (CLT)
+Although the WLLN describes convergence of the sample mean to a constant, the CLT describes the approximate normal distribution of standardized sample means.
+
+```{r}
+par(mfrow = c(2, 2))
+z_grid <- seq(-4, 4, length.out = 200)
+
+for (n in sample_sizes) {
+  x_bars <- wlln_means[[as.character(n)]]
+  z_vals <- (x_bars - mu_R) / (sigma_R / sqrt(n))
+
+  hist(z_vals, breaks = 30, probability = TRUE,
+       xlim = c(-4, 4), ylim = c(0, 0.48),
+       col = "lightgreen", border = "white",
+       xlab = expression(Z[n]),
+       main = sprintf("Standardized Sample Mean (n = %d)", n))
+  lines(z_grid, dnorm(z_grid), col = "firebrick", lwd = 2)
+}
+par(mfrow = c(1, 1))
+
+n_clt <- 50
+x_bars_50 <- wlln_means[["50"]]
+threshold_clt <- 10.5
+sim_prob_clt <- mean(x_bars_50 >= threshold_clt)
+se_50 <- sigma_R / sqrt(n_clt)
+z_score_clt <- (threshold_clt - mu_R) / se_50
+clt_approx_prob <- 1 - pnorm(z_score_clt)
+absolute_error <- abs(clt_approx_prob - sim_prob_clt)
+
+cat("--- Part V-C: Central Limit Theorem (n = 50) ---\n")
+cat(sprintf("mu = %.4f | SE = %.4f | z-score = %.4f\n", mu_R, se_50, z_score_clt))
+cat(sprintf("CLT approximation = %.4f\n", clt_approx_prob))
+cat(sprintf("Simulated probability = %.4f\n", sim_prob_clt))
+cat(sprintf("Absolute error = %.4f\n", absolute_error))
+```
+
+For $n=50$,
+$$\text{SE}=\frac{\sigma_R}{\sqrt{50}}=`r sprintf("%.4f", se_50)`, \qquad
+z=`r sprintf("%.4f", z_score_clt)`.$$
+Thus,
+$$P(\bar R_{50}\ge10.5)\approx1-\Phi(`r sprintf("%.4f", z_score_clt)`)
+=`r sprintf("%.4f", clt_approx_prob)`.$$
+The simulated empirical probability is `r sprintf("%.4f", sim_prob_clt)`, with absolute discrepancy `r sprintf("%.4f", absolute_error)`.
+
+## D. Distinction Between the WLLN and the CLT
+- **WLLN:** $\bar R_n\xrightarrow p\mu_R$. It explains **where** the sample mean converges: the sampling distribution collapses toward the population mean.
+- **CLT:** $Z_n=(\bar R_n-\mu_R)/(\sigma_R/\sqrt n)\xrightarrow d N(0,1)$. It explains the **shape and scale** of deviations of the sample mean around $\mu_R$ for large $n$.
+
+Together, the WLLN establishes convergence to the mean, while the CLT gives the normal approximation needed for probability calculations about $\bar R_n$.
